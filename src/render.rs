@@ -7,8 +7,12 @@ use crate::models::PlayerOverview;
 // ── Embedded fonts (NotoSansSC subset: ASCII + CJK + Kana) ──
 const FONT_REGULAR_BYTES: &[u8] = include_bytes!("../assets/fonts/NotoSansSC-Regular.woff2");
 const FONT_BOLD_BYTES: &[u8] = include_bytes!("../assets/fonts/NotoSansSC-Bold.woff2");
-const FONT_TMP_REGULAR: &str = "/tmp/enlisted_noto_r.woff2";
-const FONT_TMP_BOLD: &str = "/tmp/enlisted_noto_b.woff2";
+fn font_tmp_regular() -> String {
+    std::env::temp_dir().join("enlisted_noto_r.woff2").to_string_lossy().to_string()
+}
+fn font_tmp_bold() -> String {
+    std::env::temp_dir().join("enlisted_noto_b.woff2").to_string_lossy().to_string()
+}
 
 // ── Number formatting helpers ──
 
@@ -39,11 +43,11 @@ fn fmt_f2(v: f64) -> String {
 
 fn tier_color(tier: &str) -> &'static str {
     match tier {
-        "Gold" => "#c8a82c",
-        "Silver" => "#c0c8d0",
-        "Bronze" => "#c07840",
-        "Platinum" => "#60d0c0",
-        "Diamond" => "#8090e0",
+        "Gold" => "#FFD700",
+        "Silver" => "#C0C0C0",
+        "Bronze" => "#CD7F32",
+        "Platinum" => "#4CE0B3",
+        "Diamond" => "#6A9CF5",
         _ => "#5a6472",
     }
 }
@@ -99,8 +103,9 @@ fn render_radar(metrics: &[f64; 6], lang: &Lang) -> String {
         })
         .collect();
     svg.push_str(&format!(
-        "  <polygon points=\"{}\" fill=\"#5bc8ff\" fill-opacity=\"0.15\" stroke=\"#5bc8ff\" stroke-width=\"1.5\"/>\n",
-        poly_pts.join(" ")
+        "  <polygon points=\"{}\" fill=\"{blue}\" fill-opacity=\"0.15\" stroke=\"{blue}\" stroke-width=\"1.5\"/>\n",
+        poly_pts.join(" "),
+        blue = BLUE_ACCENT,
     ));
 
     // Dots at each vertex
@@ -108,8 +113,8 @@ fn render_radar(metrics: &[f64; 6], lang: &Lang) -> String {
         let r = max_r * metrics[i].clamp(0.0, 1.0);
         let (x, y) = hex_point(cx, cy, r, i);
         svg.push_str(&format!(
-            "  <circle cx=\"{:.2}\" cy=\"{:.2}\" r=\"3.5\" fill=\"#5bc8ff\"/>\n",
-            x, y
+            "  <circle cx=\"{:.2}\" cy=\"{:.2}\" r=\"3.5\" fill=\"{blue}\"/>\n",
+            x, y, blue = BLUE_ACCENT
         ));
     }
 
@@ -166,7 +171,8 @@ fn render_radar(metrics: &[f64; 6], lang: &Lang) -> String {
     svg
 }
 
-// ── Spectrum colours per pair (left-end, right-end) ──
+const BLUE_ACCENT: &str = "#60a5fa";
+const PINK_ACCENT: &str = "#f472b6";
 
 const SPECTRUM_GRADIENTS: [(&str, &str); 6] = [
     ("#2460a0", "#4a9060"),  // infantry (blue) → vehicle (green)
@@ -233,14 +239,14 @@ body {{ background: #04050a; display: flex; justify-content: center; align-items
   position: absolute;\n\
   top: 0; left: 0; bottom: 0;\n\
   width: 3px;\n\
-  background: #5bc8ff;\n\
+  background: {blue};\n\
 }}\n\
 .card::before {{\n\
   content: '';\n\
   position: absolute;\n\
   top: 0; left: 0; right: 0;\n\
   height: 2px;\n\
-  background: linear-gradient(to right, #5bc8ff 40%, #ff72b8);\n\
+  background: linear-gradient(to right, {blue} 40%, {pink});\n\
   z-index: 1;\n\
 }}\n\
 .header {{\n\
@@ -256,8 +262,8 @@ body {{ background: #04050a; display: flex; justify-content: center; align-items
 .header-right {{ display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }}\n\
 .platform-tag {{ font-size: 10px; letter-spacing: 0.15em; color: #5a6472; border: 1px solid #1e2a38; padding: 2px 8px; text-transform: uppercase; }}\n\
 .tier-badge {{ font-size: 11px; font-weight: bold; letter-spacing: 0.1em; padding: 3px 10px; border-width: 1px; border-style: solid; text-transform: uppercase; }}\n\
-.header-elo {{ font-size: 22px; font-weight: bold; color: #5bc8ff; letter-spacing: 0.05em; }}\n\
-.section-label {{ font-size: 9px; letter-spacing: 0.25em; color: #ff72b8; text-transform: uppercase; padding: 10px 16px 6px; border-bottom: 1px solid #1e2a38; background: #0f1419; }}\n\
+.header-elo {{ font-size: 22px; font-weight: bold; color: {blue}; letter-spacing: 0.05em; }}\n\
+.section-label {{ font-size: 9px; letter-spacing: 0.25em; color: {pink}; text-transform: uppercase; padding: 10px 16px 6px; border-bottom: 1px solid #1e2a38; background: #0f1419; }}\n\
 .radar-wrap {{ display: flex; flex-direction: column; align-items: center; padding: 16px 8px; }}\n\
 .spectrum-wrap {{ padding: 14px 20px; display: flex; flex-direction: column; gap: 10px; }}\n\
 .spec-row {{ display: flex; align-items: center; gap: 8px; }}\n\
@@ -269,7 +275,7 @@ body {{ background: #04050a; display: flex; justify-content: center; align-items
 .spec-diamond {{\n\
   position: absolute;\n\
   width: 10px; height: 10px;\n\
-  background: #ff72b8;\n\
+  background: {pink};\n\
   clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%);\n\
   top: 50%; transform: translateY(-50%);\n\
   filter: drop-shadow(0 0 3px rgba(0,0,0,0.9));\n\
@@ -279,7 +285,7 @@ body {{ background: #04050a; display: flex; justify-content: center; align-items
 .stat-full {{ grid-column: 1 / -1; }}\n\
 .stat-label {{ font-size: 9px; letter-spacing: 0.15em; color: #5a6472; text-transform: uppercase; margin-bottom: 4px; }}\n\
 .stat-val {{ font-size: 18px; font-weight: bold; color: #e0e5eb; }}\n\
-.stat-val-large {{ font-size: 32px; color: #5bc8ff; }}\n\
+.stat-val-large {{ font-size: 32px; color: {blue}; }}\n\
 .stat-sub {{ font-size: 10px; color: #5a6472; margin-top: 2px; letter-spacing: 0.05em; }}\n\
 .footer {{\n\
   display: flex;\n\
@@ -293,23 +299,39 @@ body {{ background: #04050a; display: flex; justify-content: center; align-items
   letter-spacing: 0.1em;\n\
 }}\n",
         width = width,
-        reg = FONT_TMP_REGULAR,
-        bold = FONT_TMP_BOLD,
+        reg = font_tmp_regular(),
+        bold = font_tmp_bold(),
+        blue = BLUE_ACCENT,
+        pink = PINK_ACCENT,
     )
 }
 
 // ── Layout CSS ──
 
 fn css_landscape() -> &'static str {
-    ".body-grid { display: grid; grid-template-columns: 320px 1fr 280px; }\n\
-.col { border-right: 1px solid #1e2a38; }\n\
-.col:last-child { border-right: none; }\n"
+    ".body-grid { display: grid; grid-template-columns: 360px 1fr; }\n\
+.left-col { display: flex; flex-direction: column; border-right: 1px solid #1e2a38; padding-right: 0; }\n\
+.left-col .col { border-bottom: 1px solid #1e2a38; }\n\
+.left-col .col:last-child { border-bottom: none; }\n"
 }
 
 fn css_portrait() -> &'static str {
     ".body-grid { display: flex; flex-direction: column; }\n\
 .col { border-bottom: 1px solid #1e2a38; }\n\
-.col:last-child { border-bottom: none; }\n"
+.col:last-child { border-bottom: none; }\n\
+.stats-wrap.compact { grid-template-columns: 1fr 1fr 1fr; }\n\
+.stats-wrap.compact .stat-cell { padding: 8px 10px; }\n\
+.stats-wrap.compact .stat-val { font-size: 16px; }\n\
+.stats-wrap.compact .stat-val-large { font-size: 24px; }\n\
+.stats-wrap.compact .stat-label { font-size: 10px; margin-bottom: 3px; }\n\
+.stats-wrap.compact .stat-sub { font-size: 10px; }\n\
+.stats-wrap.compact .stat-full { grid-column: 1 / -1; }\n\
+.radar-wrap svg { width: 200px; height: 200px; }\n\
+.radar-wrap { padding: 10px 4px; }\n\
+.spectrum-wrap { padding: 10px 14px; gap: 6px; }\n\
+.spec-label { font-size: 9px; width: 64px; }\n\
+.spec-diamond { width: 8px; height: 8px; }\n\
+.spec-bar { height: 3px; }\n"
 }
 
 // ── HTML escape ──
@@ -388,16 +410,17 @@ fn render_spectrum_section(metrics: &PlayerMetrics, lang: &Lang) -> String {
 
 // ── Stats section HTML ──
 
-fn render_stats_section(overview: &PlayerOverview, metrics: &PlayerMetrics, lang: &Lang) -> String {
+fn render_stats_section(overview: &PlayerOverview, metrics: &PlayerMetrics, lang: &Lang, compact: bool) -> String {
     let win_rate_str = fmt_pct(metrics.win_rate);
     let top_weapon_sub = format!("{} kills", fmt_num(metrics.top_weapon_kills as i64));
     let main_class_label = t(lang, &metrics.main_class.name);
     let main_class_sub = fmt_pct(metrics.main_class.pct);
+    let tc = tier_color(&overview.elo_tier);
 
     let mut cells = String::new();
     cells.push_str(&stat_cell(t(lang, "stat_elo"), &fmt_num(overview.elo as i64), "", true, true));
     cells.push_str(&stat_cell(t(lang, "stat_rating"), &fmt_num(overview.rating as i64), "", false, false));
-    cells.push_str(&stat_cell(t(lang, "stat_tier"), &html_escape(&overview.elo_tier), "", false, false));
+    cells.push_str(&stat_cell(t(lang, "stat_tier"), &format!("<span style=\"color:{tc}\">{}</span>", html_escape(&overview.elo_tier)), "", false, false));
     cells.push_str(&stat_cell(t(lang, "stat_platform"), &html_escape(&overview.platform), "", false, false));
     cells.push_str(&stat_cell(t(lang, "stat_matches"), &fmt_num(overview.matches as i64), "", false, false));
     cells.push_str(&stat_cell(t(lang, "stat_win_rate"), &win_rate_str, "", false, false));
@@ -416,9 +439,11 @@ fn render_stats_section(overview: &PlayerOverview, metrics: &PlayerMetrics, lang
     cells.push_str(&stat_cell(t(lang, "stat_top_vehicle"), &html_escape(&metrics.top_vehicle_name), &top_vehicle_sub, true, false));
     cells.push_str(&stat_cell(t(lang, "stat_main_class"), main_class_label, &main_class_sub, true, false));
 
+    let wrap_cls = if compact { "stats-wrap compact" } else { "stats-wrap" };
     format!(
-        "<div class=\"col\"><div class=\"section-label\">{label}</div><div class=\"stats-wrap\">{cells}</div></div>",
+        "<div class=\"col\"><div class=\"section-label\">{label}</div><div class=\"{wrap}\">{cells}</div></div>",
         label = t(lang, "section_stats"),
+        wrap = wrap_cls,
         cells = cells,
     )
 }
@@ -461,23 +486,61 @@ fn is_leap(y: u64) -> bool {
     (y % 4 == 0 && y % 100 != 0) || (y % 400 == 0)
 }
 
-// ── PNG export via headless Chromium ──
+// ── PNG export via headless browser (Chrome/Edge/Chromium) ──
+
+fn is_exe_available(name: &str) -> bool {
+    std::process::Command::new(name)
+        .arg("--version")
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .is_ok()
+}
+
+/// Find a headless-capable browser by trying common names and Windows install paths.
+fn find_browser() -> Option<String> {
+    let candidates: &[&str] = if cfg!(target_os = "windows") {
+        &[
+            "msedge",
+            "chrome",
+            "chromium",
+            r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
+            r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+        ]
+    } else {
+        &["chromium", "google-chrome", "chromium-browser", "chrome", "msedge"]
+    };
+    for c in candidates {
+        if is_exe_available(c) { return Some(c.to_string()); }
+        // On Windows the exe might not be in PATH — check existence directly
+        if cfg!(target_os = "windows") && std::path::Path::new(c).exists() {
+            return Some(c.to_string());
+        }
+    }
+    None
+}
 
 pub fn generate_png_from_html(html: &str, out_path: &str, width: u32, scale: f64) -> anyhow::Result<()> {
-    let tmp_html = "/tmp/enlisted_card_tmp.html";
-    let tmp_png  = "/tmp/enlisted_card_tmp.png";
+    let tmp_dir = std::env::temp_dir();
+    let tmp_html = tmp_dir.join("enlisted_card_tmp.html");
+    let tmp_png  = tmp_dir.join("enlisted_card_tmp.png");
+    let tmp_html_s = tmp_html.to_string_lossy().to_string();
+    let tmp_png_s  = tmp_png.to_string_lossy().to_string();
 
     // Write embedded fonts to temp paths so Chromium can load them via file://
-    std::fs::write(FONT_TMP_REGULAR, FONT_REGULAR_BYTES)
+    let font_r = font_tmp_regular();
+    let font_b = font_tmp_bold();
+    std::fs::write(&font_r, FONT_REGULAR_BYTES)
         .map_err(|e| anyhow::anyhow!("Failed to write temp font (regular): {}", e))?;
-    std::fs::write(FONT_TMP_BOLD, FONT_BOLD_BYTES)
+    std::fs::write(&font_b, FONT_BOLD_BYTES)
         .map_err(|e| anyhow::anyhow!("Failed to write temp font (bold): {}", e))?;
 
-    std::fs::write(tmp_html, html)
+    std::fs::write(&tmp_html_s, html)
         .map_err(|e| anyhow::anyhow!("Failed to write temp HTML: {}", e))?;
 
-    let win_h: u32 = if width >= 900 { 900 } else { 1600 };
-    let status = std::process::Command::new("chromium")
+    let win_h: u32 = if width >= 900 { 1000 } else { 1200 };
+    let browser = find_browser().ok_or_else(|| anyhow::anyhow!("No headless browser found (install Chrome, Edge, or Chromium)"))?;
+    let status = std::process::Command::new(&browser)
         .args([
             "--headless=new",
             "--no-sandbox",
@@ -485,24 +548,24 @@ pub fn generate_png_from_html(html: &str, out_path: &str, width: u32, scale: f64
             "--hide-scrollbars",
             &format!("--window-size={},{}", width + 24, win_h),
             &format!("--force-device-scale-factor={}", scale),
-            &format!("--screenshot={}", tmp_png),
-            &format!("file://{}", tmp_html),
+            &format!("--screenshot={}", tmp_png_s),
+            &format!("file:///{}", tmp_html_s.replace('\\', "/")),
         ])
         .status()
-        .map_err(|e| anyhow::anyhow!("Failed to launch chromium: {}", e))?;
+        .map_err(|e| anyhow::anyhow!("Failed to launch {}: {}", browser, e))?;
 
     if !status.success() {
-        let _ = std::fs::remove_file(tmp_html);
-        anyhow::bail!("chromium exited with {}", status);
+        let _ = std::fs::remove_file(&tmp_html_s);
+        anyhow::bail!("{} exited with {}", browser, status);
     }
 
-    std::fs::copy(tmp_png, out_path)
+    std::fs::copy(&tmp_png_s, out_path)
         .map_err(|e| anyhow::anyhow!("Failed to copy screenshot to {}: {}", out_path, e))?;
 
-    let _ = std::fs::remove_file(tmp_html);
-    let _ = std::fs::remove_file(tmp_png);
-    let _ = std::fs::remove_file(FONT_TMP_REGULAR);
-    let _ = std::fs::remove_file(FONT_TMP_BOLD);
+    let _ = std::fs::remove_file(&tmp_html_s);
+    let _ = std::fs::remove_file(&tmp_png_s);
+    let _ = std::fs::remove_file(&font_r);
+    let _ = std::fs::remove_file(&font_b);
 
     Ok(())
 }
@@ -528,15 +591,15 @@ pub fn render_card(
 
     let body = if landscape {
         format!(
-            "<div class=\"body-grid\">{radar}{spectrum}{stats}</div>",
+            "<div class=\"body-grid\"><div class=\"left-col\">{radar}{spectrum}</div>{stats}</div>",
             radar = render_radar_section(metrics, lang),
             spectrum = render_spectrum_section(metrics, lang),
-            stats = render_stats_section(overview, metrics, lang),
+            stats = render_stats_section(overview, metrics, lang, false),
         )
     } else {
         format!(
             "<div class=\"body-grid\">{stats}{radar}{spectrum}</div>",
-            stats = render_stats_section(overview, metrics, lang),
+            stats = render_stats_section(overview, metrics, lang, true),
             radar = render_radar_section(metrics, lang),
             spectrum = render_spectrum_section(metrics, lang),
         )
