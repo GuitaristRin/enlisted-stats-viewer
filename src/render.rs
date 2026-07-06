@@ -114,11 +114,13 @@ fn svg_line(x1: f64, y1: f64, x2: f64, y2: f64, stroke: &str) -> String {
 
 // ── Section label ──
 
-fn section_label(text: &str, x: f64, y: f64) -> String {
+fn section_label(text: &str, x: f64, y: f64, underline_w: f64, font_size: f64) -> String {
+    let text_y = y + font_size + 1.0;
+    let line_y = text_y + 8.0;
     format!(
         "{}{}",
-        svg_text(x, y + 14.0, text, 13.0, PINK_ACCENT, true, "start"),
-        svg_line(x, y + 22.0, x + 180.0, y + 22.0, PINK_ACCENT),
+        svg_text(x, text_y, text, font_size, PINK_ACCENT, true, "start"),
+        svg_line(x, line_y, x + underline_w, line_y, PINK_ACCENT),
     )
 }
 
@@ -216,33 +218,45 @@ fn render_radar(
 }
 
 // ===== SPECTRUM =====
+//
+// Two-line layout within each row:
+//   [LEFT label ←            → RIGHT label]   (y + label_offset)
+//   [====gradient bar with ◆ diamond========]  (y + bar_offset)
+//
+// Labels use start/end anchors pinned to bar edges — no overflow possible.
 
 fn render_spectrum_row(
     left: &str, right: &str, pos: f64,
-    x: f64, y: f64,
-    label_w: f64,
-    bar_w: f64,
-    grad_id: &str,
+    x: f64, y: f64, row_h: f64, bar_w: f64,
+    grad_id: &str, font_size: f64,
 ) -> String {
-    let bar_x = x + label_w + 8.0;
-    let label_right_x = bar_x + bar_w + 8.0;
-    let diamond_size = 10.0;
-    let diamond_x = bar_x + (pos.clamp(0.0, 1.0) * bar_w) - diamond_size / 2.0;
-    let diamond_y = y + 2.0;
-    let text_y = y + 11.0;
+    // Label+bar block centered within the row height.
+    let block_h   = 36.0_f64;
+    let y0        = y + (row_h - block_h) / 2.0;
+    let label_y   = y0 + 13.0;
+    let bar_top   = y0 + 24.0;
+    let bar_h     = 6.0;
+    let bar_cy    = bar_top + bar_h / 2.0;
+    let d_sz      = 14.0;
+    let d_cx      = x + pos.clamp(0.0, 1.0) * bar_w;
 
     format!(
-        "{lbl_l}{bar}{diamond}{lbl_r}",
-        lbl_l = svg_text(x + label_w, text_y, left, 11.0, TEXT_MID, true, "end"),
-        bar = format!("<rect x=\"{bar_x:.0}\" y=\"{y:.0}\" width=\"{bar_w:.0}\" height=\"5\" rx=\"2.5\" fill=\"url(#{grad_id})\" opacity=\"0.8\"/>"),
-        diamond = format!(
-            "<polygon points=\"{dx:.1},{dy:.1} {dx2:.1},{dy2:.1} {dx:.1},{dy3:.1} {dx4:.1},{dy2:.1}\" fill=\"{PINK_ACCENT}\"/>",
-            dx = diamond_x + diamond_size / 2.0, dy = diamond_y,
-            dx2 = diamond_x + diamond_size, dy2 = diamond_y + diamond_size / 2.0,
-            dy3 = diamond_y + diamond_size,
-            dx4 = diamond_x,
+        "{lbl_l}{lbl_r}{bar}{diamond}",
+        lbl_l  = svg_text(x,       label_y, left,  font_size, TEXT_MID, true, "start"),
+        lbl_r  = svg_text(x+bar_w, label_y, right, font_size, TEXT_MID, true, "end"),
+        bar    = format!(
+            "<rect x=\"{x:.1}\" y=\"{bt:.1}\" width=\"{bar_w:.1}\" height=\"{bar_h}\" rx=\"3\" fill=\"url(#{grad_id})\" opacity=\"0.85\"/>",
+            bt = bar_top,
         ),
-        lbl_r = svg_text(label_right_x, text_y, right, 11.0, TEXT_MID, true, "start"),
+        diamond = format!(
+            "<polygon points=\"{cx:.1},{t:.1} {r:.1},{m:.1} {cx:.1},{b:.1} {l:.1},{m:.1}\" fill=\"{PINK_ACCENT}\"/>",
+            cx = d_cx,
+            t  = bar_cy - d_sz / 2.0,
+            r  = d_cx + d_sz / 2.0,
+            m  = bar_cy,
+            b  = bar_cy + d_sz / 2.0,
+            l  = d_cx - d_sz / 2.0,
+        ),
     )
 }
 
@@ -285,13 +299,14 @@ fn render_header(overview: &PlayerOverview, lang: &Lang, card_w: f64, header_h: 
 
 // ===== FOOTER =====
 
-fn render_footer(lang: &Lang, timestamp: &str, card_w: f64, footer_h: f64, y: f64) -> String {
+fn render_footer(lang: &Lang, card_w: f64, footer_h: f64, y: f64) -> String {
+    let github = "github.com/GuitaristRin/enlisted-stats-viewer";
     format!(
-        "<g transform=\"translate(0,{y:.0})\">{bg}{line}{source}{ts}</g>",
+        "<g transform=\"translate(0,{y:.0})\">{bg}{line}{source}{gh}</g>",
         bg = svg_rect(0.0, 0.0, card_w, footer_h, BG_DARK, 0.0),
         line = svg_line(0.0, 0.0, card_w, 0.0, BORDER),
         source = svg_text(28.0, 26.0, t(lang, "footer_source"), 10.0, TEXT_DIM, false, "start"),
-        ts = svg_text(card_w - 28.0, 26.0, timestamp, 10.0, TEXT_DIM, false, "end"),
+        gh = svg_text(card_w - 28.0, 26.0, github, 10.0, TEXT_DIM, false, "end"),
     )
 }
 
@@ -311,19 +326,21 @@ fn render_footer(lang: &Lang, timestamp: &str, card_w: f64, footer_h: f64, y: f6
 // Width: 1200, Height: 820
 
 fn render_landscape(overview: &PlayerOverview, metrics: &PlayerMetrics, lang: &Lang) -> String {
-    let w = 1200.0;
-    let h = 820.0;
-    let header_h = 80.0;
-    let footer_h = 36.0;
-    let pad = 24.0;
+    let w         = 1200.0_f64;
+    let h         = 820.0_f64;
+    let header_h  = 80.0_f64;
+    let footer_h  = 36.0_f64;
 
-    // Three columns: radar | stats | spectrum
-    let col_radar_w = 380.0;
-    let col_spectrum_w = 320.0;
-    let col_stats_w = w - col_radar_w - col_spectrum_w;
+    // ── Column widths ──
+    // Radar wider so labels have breathing room; spectrum wider for balanced bars.
+    let col_radar_w    = 420.0_f64;
+    let col_spectrum_w = 320.0_f64;
+    let col_stats_w    = w - col_radar_w - col_spectrum_w; // 460
 
-    let content_top = header_h + 12.0;
-    let content_bottom = h - footer_h - 8.0;
+    let content_top    = header_h + 12.0;          // 92
+    let content_bottom = h - footer_h - 8.0;       // 776
+    let content_h      = content_bottom - content_top; // 684
+    let section_lbl_h  = 36.0_f64;
 
     let mut svg = String::new();
 
@@ -337,140 +354,157 @@ fn render_landscape(overview: &PlayerOverview, metrics: &PlayerMetrics, lang: &L
     }
     svg.push_str("</defs>\n");
 
-    // Background
+    // Background + accent bars
     svg.push_str(&svg_rect(0.0, 0.0, w, h, BG_CARD, 0.0));
-    // Top accent bar
     svg.push_str(&format!("<rect x=\"0\" y=\"0\" width=\"{w:.0}\" height=\"3\" fill=\"url(#top-grad)\"/>"));
-    // Left accent bar
     svg.push_str(&format!("<rect x=\"0\" y=\"0\" width=\"4\" height=\"{h:.0}\" fill=\"{BLUE_ACCENT}\"/>"));
 
     // Header
     svg.push_str(&render_header(overview, lang, w, header_h));
     svg.push_str(&svg_line(0.0, header_h, w, header_h, BORDER));
 
-    // ── RADAR column ──
-    svg.push_str(&format!("<g transform=\"translate({pad:.0},{content_top:.0})\">"));
-    svg.push_str(&section_label(t(lang, "section_radar"), 0.0, 0.0));
+    // ══════════════════════════════════
+    // ── RADAR column (0 .. 420) ──
+    // ══════════════════════════════════
+    let radar_pad = 20.0_f64;
+    let radar_ul_w = col_radar_w - radar_pad * 2.0; // 380
+
+    svg.push_str(&format!("<g transform=\"translate({radar_pad:.0},{content_top:.0})\">"));
+    svg.push_str(&section_label(t(lang, "section_radar"), 0.0, 0.0, radar_ul_w, 13.0));
     svg.push_str("</g>\n");
 
-    let radar_cx = pad + col_radar_w / 2.0;
-    let radar_cy = content_top + 40.0 + (content_bottom - content_top - 40.0) / 2.0;
-    let radar_max_r = (content_bottom - content_top - 80.0).min(col_radar_w - 80.0) / 2.0;
-    let radar_svg = render_radar(
+    // Radar centered in column, with enough room for labels.
+    // label_r = max_r + 30; ensure cx + label_r + longest_label ≤ col_radar_w.
+    // Longest right-side label: "SURVIVABILITY" ≈ 80px at font 10.
+    // cx + label_r*sin60 + 80 ≤ 420  →  label_r ≤ 126
+    let radar_cx    = col_radar_w / 2.0;                            // 210
+    let radar_cy    = content_top + section_lbl_h + (content_h - section_lbl_h) / 2.0; // ≈ 452
+    // max_r=112: axis-1 label at x=335, "SURVIVABILITY"(80px) → 415 < 420. ✓
+    let radar_max_r = 112.0_f64;
+    let radar_lbl_r = 144.0_f64;
+
+    svg.push_str(&render_radar(
         &metrics.radar.as_array(), lang,
         radar_cx, radar_cy,
-        radar_max_r,
-        radar_max_r + 28.0,
-        11.0,
-    );
-    svg.push_str(&radar_svg);
+        radar_max_r, radar_lbl_r,
+        10.0,
+    ));
 
     // Vertical divider 1
     let div1_x = col_radar_w;
     svg.push_str(&svg_line(div1_x, header_h, div1_x, h - footer_h, BORDER));
 
-    // ── STATS column ──
-    let stats_x = div1_x + pad;
+    // ══════════════════════════════════
+    // ── STATS column (420 .. 880) ──
+    // ══════════════════════════════════
+    let stats_pad    = 20.0_f64;
+    let stats_x      = div1_x + stats_pad;             // 440
+    let col_inner_w  = col_stats_w - stats_pad * 2.0;  // 420
+    let half_w       = (col_inner_w - 8.0) / 2.0;      // 206
+
+    let stats_ul_w   = col_inner_w; // underline spans full inner width
+
     svg.push_str(&format!("<g transform=\"translate({stats_x:.0},{content_top:.0})\">"));
-    svg.push_str(&section_label(t(lang, "section_stats"), 0.0, 0.0));
+    svg.push_str(&section_label(t(lang, "section_stats"), 0.0, 0.0, stats_ul_w, 13.0));
     svg.push_str("</g>\n");
 
-    let stats_content_y = content_top + 36.0;
-    let col_inner_w = col_stats_w - pad * 2.0;
-    let half_w = (col_inner_w - 8.0) / 2.0;
-    let x0 = stats_x;
-    let x1 = x0 + half_w + 8.0;
-
-    let tc = tier_color(&overview.elo_tier);
-    let win_rate_str = fmt_pct(metrics.win_rate);
-    let top_weapon_sub = format!("{} kills", fmt_num(metrics.top_weapon_kills as i64));
+    let tc               = tier_color(&overview.elo_tier);
+    let win_rate_str     = fmt_pct(metrics.win_rate);
+    let top_weapon_sub   = format!("{} kills", fmt_num(metrics.top_weapon_kills as i64));
+    let top_vehicle_sub  = format!("{} kills", fmt_num(metrics.top_vehicle_kills as i64));
     let main_class_label = t(lang, &metrics.main_class.name);
-    let main_class_sub = fmt_pct(metrics.main_class.pct);
+    let main_class_sub   = fmt_pct(metrics.main_class.pct);
 
-    let mut y = stats_content_y;
-    let row_h = 56.0;
-    let gap = 6.0;
+    let x0     = stats_x;
+    let x1     = x0 + half_w + 8.0;
+    let row_h  = 56.0_f64;
+    let gap    = 6.0_f64;
+    let mut y  = content_top + section_lbl_h;
 
-    // ELO - full width hero cell
-    svg.push_str(&stat_cell(t(lang, "stat_elo"), &fmt_num(overview.elo as i64), "", x0, y, col_inner_w, 64.0, Some(BLUE_ACCENT)));
-    y += 64.0 + gap;
+    // ELO hero cell
+    svg.push_str(&stat_cell(t(lang, "stat_elo"), &fmt_num(overview.elo as i64), "", x0, y, col_inner_w, 66.0, Some(BLUE_ACCENT)));
+    y += 66.0 + gap;
 
-    // Row: Rating, Tier
+    // Rating | Tier
     svg.push_str(&stat_cell(t(lang, "stat_rating"), &fmt_num(overview.rating as i64), "", x0, y, half_w, row_h, None));
     svg.push_str(&stat_cell(t(lang, "stat_tier"), &overview.elo_tier, "", x1, y, half_w, row_h, Some(tc)));
     y += row_h + gap;
 
-    // Row: Matches, Win Rate
+    // Matches | Win Rate
     svg.push_str(&stat_cell(t(lang, "stat_matches"), &fmt_num(overview.matches as i64), "", x0, y, half_w, row_h, None));
     svg.push_str(&stat_cell(t(lang, "stat_win_rate"), &win_rate_str, "", x1, y, half_w, row_h, None));
     y += row_h + gap;
 
-    // Row: K/D, KPM
+    // K/D | KPM
     svg.push_str(&stat_cell(t(lang, "stat_kd"), &fmt_f2(overview.kd), "", x0, y, half_w, row_h, None));
     svg.push_str(&stat_cell(t(lang, "stat_kpm"), &fmt_f2(overview.kills_per_min), "", x1, y, half_w, row_h, None));
     y += row_h + gap;
 
-    // Row: Kills, Infantry Kills
+    // Total Kills | Infantry Kills
     svg.push_str(&stat_cell(t(lang, "stat_kills"), &fmt_num(overview.kills as i64), "", x0, y, half_w, row_h, None));
     svg.push_str(&stat_cell(t(lang, "stat_infantry_kills"), &fmt_num(overview.infantry_kills as i64), "", x1, y, half_w, row_h, None));
     y += row_h + gap;
 
-    // Row: Vehicle Kills, SPM
+    // Vehicle Kills | Score/Min
     svg.push_str(&stat_cell(t(lang, "stat_vehicle_kills"), &fmt_num(overview.vehicle_kills as i64), "", x0, y, half_w, row_h, None));
     svg.push_str(&stat_cell(t(lang, "stat_spm"), &fmt_f2(overview.score_per_min), "", x1, y, half_w, row_h, None));
     y += row_h + gap;
 
-    // Row: Peak ELO, Platform
+    // Peak ELO | Platform
     svg.push_str(&stat_cell(t(lang, "stat_peak_elo"), &fmt_num(overview.peak_elo as i64), "", x0, y, half_w, row_h, None));
     svg.push_str(&stat_cell(t(lang, "stat_platform"), &overview.platform, "", x1, y, half_w, row_h, None));
     y += row_h + gap;
 
-    // Full-width: Top Weapon
-    svg.push_str(&stat_cell(t(lang, "stat_top_weapon"), &svg_escape(&metrics.top_weapon_name), &top_weapon_sub, x0, y, col_inner_w, 48.0, None));
-    y += 48.0 + gap - 4.0;
-
-    // Full-width: Top Vehicle
-    let top_vehicle_sub = format!("{} kills", fmt_num(metrics.top_vehicle_kills as i64));
-    svg.push_str(&stat_cell(t(lang, "stat_top_vehicle"), &svg_escape(&metrics.top_vehicle_name), &top_vehicle_sub, x0, y, col_inner_w, 48.0, None));
-    y += 48.0 + gap - 4.0;
-
-    // Full-width: Main Class
-    svg.push_str(&stat_cell(t(lang, "stat_main_class"), &main_class_label, &main_class_sub, x0, y, col_inner_w, 48.0, None));
+    // Full-width cells
+    let fw_h = 50.0_f64;
+    let fw_gap = 5.0_f64;
+    svg.push_str(&stat_cell(t(lang, "stat_top_weapon"),  &svg_escape(&metrics.top_weapon_name),  &top_weapon_sub,  x0, y, col_inner_w, fw_h, None));
+    y += fw_h + fw_gap;
+    svg.push_str(&stat_cell(t(lang, "stat_top_vehicle"), &svg_escape(&metrics.top_vehicle_name), &top_vehicle_sub, x0, y, col_inner_w, fw_h, None));
+    y += fw_h + fw_gap;
+    svg.push_str(&stat_cell(t(lang, "stat_main_class"), &main_class_label, &main_class_sub, x0, y, col_inner_w, fw_h, None));
 
     // Vertical divider 2
-    let div2_x = col_radar_w + col_stats_w;
+    let div2_x = col_radar_w + col_stats_w; // 880
     svg.push_str(&svg_line(div2_x, header_h, div2_x, h - footer_h, BORDER));
 
-    // ── SPECTRUM column ──
-    let spec_x = div2_x + pad;
+    // ══════════════════════════════════
+    // ── SPECTRUM column (880 .. 1200) ──
+    // ══════════════════════════════════
+    let spec_pad     = 16.0_f64;
+    let spec_x       = div2_x + spec_pad;                               // 896
+    let spec_bar_w   = w - spec_x - spec_pad;                           // 288
+    let spec_ul_w    = spec_bar_w;
+
     svg.push_str(&format!("<g transform=\"translate({spec_x:.0},{content_top:.0})\">"));
-    svg.push_str(&section_label(t(lang, "section_spectrum"), 0.0, 0.0));
+    svg.push_str(&section_label(t(lang, "section_spectrum"), 0.0, 0.0, spec_ul_w, 13.0));
     svg.push_str("</g>\n");
 
     let spec = &metrics.spectrum;
     let pairs = [
-        (t(lang, "spec_infantry"), t(lang, "spec_vehicle"), spec.infantry_vehicle, "spec-0"),
-        (t(lang, "spec_close"), t(lang, "spec_long"), spec.close_long, "spec-1"),
-        (t(lang, "spec_defense"), t(lang, "spec_offense"), spec.def_off, "spec-2"),
-        (t(lang, "spec_conservative"), t(lang, "spec_aggressive"), spec.cautious_reckless, "spec-3"),
-        (t(lang, "spec_solo"), t(lang, "spec_team"), spec.solo_team, "spec-4"),
-        (t(lang, "spec_precision"), t(lang, "spec_suppression"), spec.precision_suppression, "spec-5"),
+        (t(lang, "spec_infantry"), t(lang, "spec_vehicle"),       spec.infantry_vehicle,        "spec-0"),
+        (t(lang, "spec_close"),    t(lang, "spec_long"),           spec.close_long,              "spec-1"),
+        (t(lang, "spec_defense"),  t(lang, "spec_offense"),        spec.def_off,                 "spec-2"),
+        (t(lang, "spec_conservative"), t(lang, "spec_aggressive"), spec.cautious_reckless,       "spec-3"),
+        (t(lang, "spec_solo"),     t(lang, "spec_team"),           spec.solo_team,               "spec-4"),
+        (t(lang, "spec_precision"),t(lang, "spec_suppression"),    spec.precision_suppression,   "spec-5"),
     ];
-    let bar_y_start = content_top + 36.0;
-    let row_h_spec = 32.0;
-    let spec_bar_w = col_spectrum_w - pad * 2.0 - 160.0;
+
+    // Rows fill the full column height below the section label.
+    let spec_avail  = content_h - section_lbl_h;
+    let row_h_spec  = spec_avail / 6.0;
+    let spec_row_y0 = content_top + section_lbl_h;
+
     for (i, (left, right, pos, gid)) in pairs.iter().enumerate() {
-        let row_y = bar_y_start + (i as f64) * row_h_spec;
+        let row_y = spec_row_y0 + (i as f64) * row_h_spec;
         svg.push_str(&render_spectrum_row(
             left, right, *pos,
-            spec_x, row_y,
-            70.0, spec_bar_w, gid,
+            spec_x, row_y, row_h_spec, spec_bar_w, gid, 10.0,
         ));
     }
 
     // Footer
-    let ts = now_utc_string();
-    svg.push_str(&render_footer(lang, &ts, w, footer_h, h - footer_h));
+    svg.push_str(&render_footer(lang, w, footer_h, h - footer_h));
 
     svg.push_str("</svg>\n");
     svg
@@ -496,11 +530,11 @@ fn render_landscape(overview: &PlayerOverview, metrics: &PlayerMetrics, lang: &L
 // Width: 540, Height: 1280
 
 fn render_portrait(overview: &PlayerOverview, metrics: &PlayerMetrics, lang: &Lang) -> String {
-    let w = 540.0;
-    let h = 1280.0;
-    let header_h = 80.0;
-    let footer_h = 36.0;
-    let pad = 20.0;
+    let w        = 540.0_f64;
+    let h        = 1400.0_f64;
+    let header_h = 80.0_f64;
+    let footer_h = 36.0_f64;
+    let pad      = 20.0_f64;
 
     let mut svg = String::new();
 
@@ -514,7 +548,7 @@ fn render_portrait(overview: &PlayerOverview, metrics: &PlayerMetrics, lang: &La
     }
     svg.push_str("</defs>\n");
 
-    // Background
+    // Background + accent bars
     svg.push_str(&svg_rect(0.0, 0.0, w, h, BG_CARD, 0.0));
     svg.push_str(&format!("<rect x=\"0\" y=\"0\" width=\"{w:.0}\" height=\"3\" fill=\"url(#top-grad)\"/>"));
     svg.push_str(&format!("<rect x=\"0\" y=\"0\" width=\"4\" height=\"{h:.0}\" fill=\"{BLUE_ACCENT}\"/>"));
@@ -523,164 +557,136 @@ fn render_portrait(overview: &PlayerOverview, metrics: &PlayerMetrics, lang: &La
     svg.push_str(&render_header(overview, lang, w, header_h));
     svg.push_str(&svg_line(0.0, header_h, w, header_h, BORDER));
 
+    let col_inner_w = w - pad * 2.0; // 500
+    let half_w      = (col_inner_w - 6.0) / 2.0; // 247
+    let x0          = pad;
+    let x1          = x0 + half_w + 6.0;
+
+    // ══════════════════════════════════
     // ── STATS section ──
-    let mut y = header_h + 12.0;
+    // ══════════════════════════════════
+    let mut y = header_h + 12.0; // 92
     svg.push_str(&format!("<g transform=\"translate({pad:.0},{y:.0})\">"));
-    svg.push_str(&section_label(t(lang, "section_stats"), 0.0, 0.0));
+    svg.push_str(&section_label(t(lang, "section_stats"), 0.0, 0.0, col_inner_w, 14.0));
     svg.push_str("</g>\n");
-    y += 32.0;
+    y += 32.0; // 124
 
-    let col_inner_w = w - pad * 2.0;
-    let half_w = (col_inner_w - 6.0) / 2.0;
-    let x0 = pad;
-    let x1 = x0 + half_w + 6.0;
-
-    let tc = tier_color(&overview.elo_tier);
+    let tc           = tier_color(&overview.elo_tier);
     let win_rate_str = fmt_pct(metrics.win_rate);
-    let top_weapon_sub = format!("{} kills", fmt_num(metrics.top_weapon_kills as i64));
     let main_class_label = t(lang, &metrics.main_class.name);
-    let main_class_sub = fmt_pct(metrics.main_class.pct);
+    let main_class_sub   = fmt_pct(metrics.main_class.pct);
+    let top_weapon_sub   = format!("{} kills", fmt_num(metrics.top_weapon_kills as i64));
+    let top_vehicle_sub  = format!("{} kills", fmt_num(metrics.top_vehicle_kills as i64));
 
-    let row_h = 50.0;
-    let gap = 4.0;
+    let row_h = 50.0_f64;
+    let gap   = 4.0_f64;
 
-    // ELO - full width
-    svg.push_str(&stat_cell(t(lang, "stat_elo"), &fmt_num(overview.elo as i64), "", x0, y, col_inner_w, 56.0, Some(BLUE_ACCENT)));
-    y += 56.0 + gap;
+    // ELO hero cell
+    svg.push_str(&stat_cell(t(lang, "stat_elo"), &fmt_num(overview.elo as i64), "", x0, y, col_inner_w, 58.0, Some(BLUE_ACCENT)));
+    y += 58.0 + gap;
 
-    // Row: Rating, Tier
+    // Rating | Tier
     svg.push_str(&stat_cell(t(lang, "stat_rating"), &fmt_num(overview.rating as i64), "", x0, y, half_w, row_h, None));
     svg.push_str(&stat_cell(t(lang, "stat_tier"), &overview.elo_tier, "", x1, y, half_w, row_h, Some(tc)));
     y += row_h + gap;
 
-    // Row: Matches, Win Rate
+    // Matches | Win Rate
     svg.push_str(&stat_cell(t(lang, "stat_matches"), &fmt_num(overview.matches as i64), "", x0, y, half_w, row_h, None));
     svg.push_str(&stat_cell(t(lang, "stat_win_rate"), &win_rate_str, "", x1, y, half_w, row_h, None));
     y += row_h + gap;
 
-    // Row: K/D, KPM
+    // K/D | KPM
     svg.push_str(&stat_cell(t(lang, "stat_kd"), &fmt_f2(overview.kd), "", x0, y, half_w, row_h, None));
     svg.push_str(&stat_cell(t(lang, "stat_kpm"), &fmt_f2(overview.kills_per_min), "", x1, y, half_w, row_h, None));
     y += row_h + gap;
 
-    // Row: Kills, Infantry Kills
+    // Kills | Infantry Kills
     svg.push_str(&stat_cell(t(lang, "stat_kills"), &fmt_num(overview.kills as i64), "", x0, y, half_w, row_h, None));
     svg.push_str(&stat_cell(t(lang, "stat_infantry_kills"), &fmt_num(overview.infantry_kills as i64), "", x1, y, half_w, row_h, None));
     y += row_h + gap;
 
-    // Row: Vehicle Kills, SPM
+    // Vehicle Kills | Score/Min
     svg.push_str(&stat_cell(t(lang, "stat_vehicle_kills"), &fmt_num(overview.vehicle_kills as i64), "", x0, y, half_w, row_h, None));
     svg.push_str(&stat_cell(t(lang, "stat_spm"), &fmt_f2(overview.score_per_min), "", x1, y, half_w, row_h, None));
     y += row_h + gap;
 
-    // Row: Peak ELO, Platform
+    // Peak ELO | Platform
     svg.push_str(&stat_cell(t(lang, "stat_peak_elo"), &fmt_num(overview.peak_elo as i64), "", x0, y, half_w, row_h, None));
     svg.push_str(&stat_cell(t(lang, "stat_platform"), &overview.platform, "", x1, y, half_w, row_h, None));
     y += row_h + gap;
 
-    // Full-width: Top Weapon, Top Vehicle, Main Class
-    svg.push_str(&stat_cell(t(lang, "stat_top_weapon"), &svg_escape(&metrics.top_weapon_name), &top_weapon_sub, x0, y, col_inner_w, 44.0, None));
-    y += 44.0 + gap;
-    let top_vehicle_sub = format!("{} kills", fmt_num(metrics.top_vehicle_kills as i64));
-    svg.push_str(&stat_cell(t(lang, "stat_top_vehicle"), &svg_escape(&metrics.top_vehicle_name), &top_vehicle_sub, x0, y, col_inner_w, 44.0, None));
-    y += 44.0 + gap;
-    svg.push_str(&stat_cell(t(lang, "stat_main_class"), &main_class_label, &main_class_sub, x0, y, col_inner_w, 44.0, None));
-    y += 44.0 + 12.0;
+    // Full-width cells
+    let fw_h   = 46.0_f64;
+    let fw_gap = 4.0_f64;
+    svg.push_str(&stat_cell(t(lang, "stat_top_weapon"),  &svg_escape(&metrics.top_weapon_name),  &top_weapon_sub,  x0, y, col_inner_w, fw_h, None));
+    y += fw_h + fw_gap;
+    svg.push_str(&stat_cell(t(lang, "stat_top_vehicle"), &svg_escape(&metrics.top_vehicle_name), &top_vehicle_sub, x0, y, col_inner_w, fw_h, None));
+    y += fw_h + fw_gap;
+    svg.push_str(&stat_cell(t(lang, "stat_main_class"), &main_class_label, &main_class_sub, x0, y, col_inner_w, fw_h, None));
+    y += fw_h + 14.0;
 
+    // ══════════════════════════════════
     // ── RADAR section ──
+    // ══════════════════════════════════
     svg.push_str(&svg_line(0.0, y, w, y, BORDER));
-    y += 12.0;
+    y += 14.0;
     svg.push_str(&format!("<g transform=\"translate({pad:.0},{y:.0})\">"));
-    svg.push_str(&section_label(t(lang, "section_radar"), 0.0, 0.0));
+    svg.push_str(&section_label(t(lang, "section_radar"), 0.0, 0.0, col_inner_w, 14.0));
     svg.push_str("</g>\n");
-    y += 30.0;
+    y += 32.0;
 
-    let radar_area_h = 300.0;
-    let radar_cx = w / 2.0;
-    let radar_cy = y + radar_area_h / 2.0;
-    let radar_max_r = 110.0;
+    // Radar: max_r=95, label_r=120 ensures labels stay inside 540px wide card.
+    // cx=270 (center), label_r*sin60=104 → rightmost label at 374+~78=452 < 520. ✓
+    let radar_area_h = 300.0_f64;
+    let radar_cx     = w / 2.0;  // 270
+    let radar_cy     = y + radar_area_h / 2.0;
     svg.push_str(&render_radar(
         &metrics.radar.as_array(), lang,
         radar_cx, radar_cy,
-        radar_max_r,
-        radar_max_r + 25.0,
-        10.0,
+        95.0, 120.0,
+        11.0,
     ));
-    y += radar_area_h + 8.0;
+    y += radar_area_h + 10.0;
 
+    // ══════════════════════════════════
     // ── SPECTRUM section ──
+    // ══════════════════════════════════
     svg.push_str(&svg_line(0.0, y, w, y, BORDER));
-    y += 12.0;
+    y += 14.0;
     svg.push_str(&format!("<g transform=\"translate({pad:.0},{y:.0})\">"));
-    svg.push_str(&section_label(t(lang, "section_spectrum"), 0.0, 0.0));
+    svg.push_str(&section_label(t(lang, "section_spectrum"), 0.0, 0.0, col_inner_w, 14.0));
     svg.push_str("</g>\n");
-    y += 30.0;
+    y += 32.0;
+
+    // Remaining height from here to footer, divided among 6 rows.
+    let footer_top  = h - footer_h; // 1364
+    let spec_avail  = footer_top - y - 6.0; // leave 6px bottom breathing room
+    let row_h_spec  = (spec_avail / 6.0).max(28.0);
 
     let spec = &metrics.spectrum;
     let pairs = [
-        (t(lang, "spec_infantry"), t(lang, "spec_vehicle"), spec.infantry_vehicle, "spec-0"),
-        (t(lang, "spec_close"), t(lang, "spec_long"), spec.close_long, "spec-1"),
-        (t(lang, "spec_defense"), t(lang, "spec_offense"), spec.def_off, "spec-2"),
-        (t(lang, "spec_conservative"), t(lang, "spec_aggressive"), spec.cautious_reckless, "spec-3"),
-        (t(lang, "spec_solo"), t(lang, "spec_team"), spec.solo_team, "spec-4"),
-        (t(lang, "spec_precision"), t(lang, "spec_suppression"), spec.precision_suppression, "spec-5"),
+        (t(lang, "spec_infantry"), t(lang, "spec_vehicle"),       spec.infantry_vehicle,      "spec-0"),
+        (t(lang, "spec_close"),    t(lang, "spec_long"),           spec.close_long,            "spec-1"),
+        (t(lang, "spec_defense"),  t(lang, "spec_offense"),        spec.def_off,               "spec-2"),
+        (t(lang, "spec_conservative"), t(lang, "spec_aggressive"), spec.cautious_reckless,     "spec-3"),
+        (t(lang, "spec_solo"),     t(lang, "spec_team"),           spec.solo_team,             "spec-4"),
+        (t(lang, "spec_precision"),t(lang, "spec_suppression"),    spec.precision_suppression, "spec-5"),
     ];
-    let row_h_spec = 28.0;
-    let spec_bar_w = col_inner_w - 140.0;
     for (i, (left, right, pos, gid)) in pairs.iter().enumerate() {
         let row_y = y + (i as f64) * row_h_spec;
         svg.push_str(&render_spectrum_row(
             left, right, *pos,
-            pad, row_y,
-            60.0, spec_bar_w, gid,
+            x0, row_y, row_h_spec, col_inner_w, gid, 12.0,
         ));
     }
 
     // Footer
-    let ts = now_utc_string();
-    svg.push_str(&render_footer(lang, &ts, w, footer_h, h - footer_h));
+    svg.push_str(&render_footer(lang, w, footer_h, h - footer_h));
 
     svg.push_str("</svg>\n");
     svg
 }
 
-// ===== TIMESTAMP =====
-
-fn now_utc_string() -> String {
-    use std::time::{SystemTime, UNIX_EPOCH};
-    let secs = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0);
-    let (y, mo, d, h, mi, s) = secs_to_ymd_hms(secs);
-    format!("{:04}-{:02}-{:02} {:02}:{:02}:{:02} UTC", y, mo, d, h, mi, s)
-}
-
-fn secs_to_ymd_hms(mut s: u64) -> (u64, u64, u64, u64, u64, u64) {
-    let sec = s % 60; s /= 60;
-    let min = s % 60; s /= 60;
-    let hour = s % 24; s /= 24;
-    let mut year = 1970u64;
-    loop {
-        let leap = is_leap(year);
-        let days_in_year = if leap { 366 } else { 365 };
-        if s < days_in_year { break; }
-        s -= days_in_year;
-        year += 1;
-    }
-    let leap = is_leap(year);
-    let days_in_month = [31u64, if leap { 29 } else { 28 }, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
-    let mut month = 1u64;
-    for (i, &dim) in days_in_month.iter().enumerate() {
-        if s < dim { month = i as u64 + 1; break; }
-        s -= dim;
-    }
-    (year, month, s + 1, hour, min, sec)
-}
-
-fn is_leap(y: u64) -> bool {
-    (y % 4 == 0 && y % 100 != 0) || (y % 400 == 0)
-}
 
 // ===== PNG EXPORT =====
 
