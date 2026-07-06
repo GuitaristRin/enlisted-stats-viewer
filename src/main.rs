@@ -178,17 +178,15 @@ fn run_card(id: &str, lang_code: &str, layout: &str, out: Option<&str>, scale: f
     // 4. Compute metrics
     let metrics = metrics::compute_metrics(&overview, &stats, &weapons, &vehicles);
 
-    // 5. Render HTML
-    let html_out = render::render_card(&overview, &metrics, &lang, layout);
+    // 5. Render SVG
+    let svg_out = render::render_card(&overview, &metrics, &lang, layout);
 
-    // 6. Export PNG via headless Chromium
+    // 6. Export PNG via resvg (pure Rust, no browser needed)
     let path = out
         .map(|s| s.to_string())
         .unwrap_or_else(|| format!("{}.png", player_name));
 
-    let landscape = layout != "portrait";
-    let card_width: u32 = if landscape { 1200 } else { 540 };
-    render::generate_png_from_html(&html_out, &path, card_width, scale)
+    render::generate_png_from_svg(&svg_out, &path, scale as f32)
         .with_context(|| format!("Failed to generate PNG at {path}"))?;
 
     eprintln!("{path}");
