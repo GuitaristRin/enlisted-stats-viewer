@@ -178,6 +178,14 @@ fn run_card(id: &str, lang_code: &str, layout: &str, out: Option<&str>, scale: f
     // 4. Compute metrics
     let metrics = metrics::compute_metrics(&overview, &stats, &weapons, &vehicles);
 
+    // Debug: print spectrum metrics as JSON to stderr
+    let s = &metrics.spectrum;
+    eprintln!("METRICS\t{}\t{:.4}\t{:.4}\t{:.4}\t{:.4}\t{:.4}\t{:.4}\t{:.4}\t{:.4}\t{:.4}",
+        player_name,
+        overview.kills, overview.kd, overview.kills_per_min,
+        s.infantry_vehicle, s.close_long, s.def_off,
+        s.cautious_reckless, s.solo_team, s.precision_suppression);
+
     // 5. Render SVG
     let svg_out = render::render_card(&overview, &metrics, &lang, layout);
 

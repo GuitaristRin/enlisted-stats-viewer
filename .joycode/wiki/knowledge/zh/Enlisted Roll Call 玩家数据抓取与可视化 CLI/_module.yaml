@@ -1,0 +1,16 @@
+schema_version: 1
+module_path: ""
+title: Enlisted Roll Call 玩家数据抓取与可视化 CLI
+scope:
+    - README.md
+    - Cargo.toml
+    - Cargo.lock
+    - CLAUDE.md
+    - .claude/
+    - i18n/
+    - src/
+    - .gitignore
+    - LICENSE
+source_files: []
+depends_on: []
+related_to: []

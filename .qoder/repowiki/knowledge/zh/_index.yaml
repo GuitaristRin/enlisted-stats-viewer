@@ -1,0 +1,24 @@
+# 知识卡导出索引文件
+schema_version: 1
+locale: zh-CN
+branch: main
+nodes_managed: true
+exported_at: "2026-07-06T16:32:11Z"
+modules:
+    "":
+        dir_name: Enlisted Roll Call 玩家数据抓取与可视化 CLI
+        title: Enlisted Roll Call 玩家数据抓取与可视化 CLI
+        scope:
+            - README.md
+            - Cargo.toml
+            - Cargo.lock
+            - CLAUDE.md
+            - .claude/
+            - i18n/
+            - src/
+            - .gitignore
+            - LICENSE
+        source_files: []
+        children: []
+        depends_on: []
+        related_to: []
