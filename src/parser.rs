@@ -1,7 +1,8 @@
-use anyhow::{Context, Result};
+use anyhow::Result;
 use scraper::{Html, Selector};
+use std::collections::HashMap;
 
-use crate::models::{PlayerOverview, StatEntry, VehicleEntry, WeaponEntry};
+use crate::models::{MatchEntry, PlayerOverview, StatEntry, VehicleEntry, WeaponEntry};
 
 // ── helpers ──
 
@@ -42,6 +43,7 @@ pub fn parse_overview(html: &str) -> Result<PlayerOverview> {
     let mut name = String::new();
     let mut platform = String::new();
     let mut elo = 0;
+    let mut rating = 0;
     let mut elo_tier = String::new();
     let mut peak_elo = 0;
     let mut matches = 0;
@@ -96,6 +98,10 @@ pub fn parse_overview(html: &str) -> Result<PlayerOverview> {
                 if let Some(peak_str) = label.split("peak").nth(1) {
                     peak_elo = peak_str.trim().split_whitespace().next().map(parse_i32).unwrap_or(0);
                 }
+                if let Some(after) = label.split("ladder rating").nth(1) {
+                    let digits: String = after.trim().chars().take_while(|c| c.is_ascii_digit()).collect();
+                    rating = digits.parse().unwrap_or(0);
+                }
                 continue;
             }
 
@@ -119,7 +125,9 @@ pub fn parse_overview(html: &str) -> Result<PlayerOverview> {
                             wins = parse_i32(w);
                         }
                         if let Some(l_part) = b_val.split('W').nth(1) {
-                            losses = parse_i32(l_part.replace('L', "").trim());
+                            // l_part looks like " / 23L"; extract only ascii digits
+                            let digits: String = l_part.chars().filter(|c| c.is_ascii_digit()).collect();
+                            losses = digits.parse().unwrap_or(0);
                         }
                     } else if label.contains("desertions") {
                         desertions = parse_i32(b_val.split('(').next().unwrap_or("0"));
@@ -133,6 +141,7 @@ pub fn parse_overview(html: &str) -> Result<PlayerOverview> {
         name,
         platform,
         elo,
+        rating,
         elo_tier,
         peak_elo,
         matches,
@@ -158,51 +167,75 @@ fn extract_elo_tier(raw: &str) -> String {
     else { String::new() }
 }
 
+// ── Pager total ──
+
+/// Parse the total item count from a pager line like "1&ndash;100 of 161 weapons".
+/// Anchors on "&ndash;" (only appears in the pager) to avoid false matches in CSS/prose.
+pub fn parse_pager_total(html: &str) -> usize {
+    if let Some(ndash_pos) = html.find("&ndash;") {
+        let after = &html[ndash_pos..];
+        if let Some(of_pos) = after.find(" of ") {
+            let rest = &after[of_pos + 4..];
+            let digits: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
+            if let Ok(n) = digits.parse::<usize>() {
+                return n;
+            }
+        }
+    }
+    0
+}
+
 // ── Weapons table (player page with ?tab=weapons) ──
 
-pub fn parse_weapons(html: &str) -> Result<Vec<WeaponEntry>> {
-    let doc = Html::parse_document(html);
+pub fn parse_weapons(pages: &[String]) -> Result<Vec<WeaponEntry>> {
     let mut weapons = Vec::new();
 
-    for row in doc.select(&sel("table.lead tbody tr, table tbody tr")) {
-        let row_html = row.inner_html();
-        if row_html.contains("/vehicle/") {
-            continue;
-        }
-        if !row_html.contains("/weapon/") {
-            continue;
-        }
+    for html in pages {
+        let doc = Html::parse_document(html);
+        for row in doc.select(&sel("table.lead tbody tr, table tbody tr")) {
+            let row_html = row.inner_html();
+            if row_html.contains("/vehicle/") {
+                continue;
+            }
+            if !row_html.contains("/weapon/") {
+                continue;
+            }
 
-        let cells: Vec<String> = row
-            .select(&sel("td"))
-            .map(|c| c.text().collect::<String>().trim().to_string())
-            .collect();
+            let cells: Vec<String> = row
+                .select(&sel("td"))
+                .map(|c| c.text().collect::<String>().trim().to_string())
+                .collect();
 
-        if cells.len() >= 6 {
-            let name = cells.get(1).cloned().unwrap_or_default();
-            let zero = "0".to_string();
-            let kills = parse_i32(cells.get(2).unwrap_or(&zero));
-            let matches_played = parse_i32(cells.get(3).unwrap_or(&zero));
-            let kills_per_match = parse_f64(cells.get(4).unwrap_or(&zero));
-            let best_match = parse_i32(cells.get(5).unwrap_or(&zero));
+            if cells.len() >= 6 {
+                let name = cells.get(1).cloned().unwrap_or_default();
+                let zero = "0".to_string();
+                let kills = parse_i32(cells.get(2).unwrap_or(&zero));
+                let matches_played = parse_i32(cells.get(3).unwrap_or(&zero));
+                let kills_per_match = parse_f64(cells.get(4).unwrap_or(&zero));
+                let best_match = parse_i32(cells.get(5).unwrap_or(&zero));
 
-            weapons.push(WeaponEntry {
-                rank: (weapons.len() + 1) as i32,
-                name,
-                kills,
-                matches_played,
-                kills_per_match,
-                best_match,
-            });
+                weapons.push(WeaponEntry {
+                    rank: (weapons.len() + 1) as i32,
+                    name,
+                    kills,
+                    matches_played,
+                    kills_per_match,
+                    best_match,
+                });
+            }
         }
     }
 
     Ok(weapons)
 }
 
-// ── Vehicles table (on all player pages) ──
+// ── Vehicles table (always shown in full; only parse the first page) ──
 
-pub fn parse_vehicles(html: &str) -> Result<Vec<VehicleEntry>> {
+pub fn parse_vehicles(pages: &[String]) -> Result<Vec<VehicleEntry>> {
+    let html = match pages.first() {
+        Some(h) => h,
+        None => return Ok(vec![]),
+    };
     let doc = Html::parse_document(html);
     let mut vehicles = Vec::new();
 
@@ -233,25 +266,68 @@ pub fn parse_vehicles(html: &str) -> Result<Vec<VehicleEntry>> {
     Ok(vehicles)
 }
 
-// ── Aggregated stats table (?tab=stats) ──
+// ── Aggregated stats from JSON matches (replaces HTML scraping) ──
 
-pub fn parse_stats(html: &str) -> Result<Vec<StatEntry>> {
-    let doc = Html::parse_document(html);
+/// Aggregate per-match stats across all matches, mirroring the site's "All stats" table.
+/// Sorted by total descending to match the site's default view.
+pub fn compute_stats_from_matches(matches: &[MatchEntry]) -> Vec<StatEntry> {
+    let mut totals: HashMap<String, i64> = HashMap::new();
+    let mut counts: HashMap<String, i32> = HashMap::new();
+    let mut bests: HashMap<String, i64> = HashMap::new();
+
+    for m in matches {
+        if let Some(obj) = m.stats.as_object() {
+            for (key, val) in obj {
+                let n = match val.as_i64() {
+                    Some(v) => v,
+                    None => continue,
+                };
+                *totals.entry(key.clone()).or_insert(0) += n;
+                *counts.entry(key.clone()).or_insert(0) += 1;
+                let best = bests.entry(key.clone()).or_insert(0);
+                if n > *best {
+                    *best = n;
+                }
+            }
+        }
+    }
+
+    let mut stats: Vec<StatEntry> = totals
+        .into_iter()
+        .map(|(key, total)| StatEntry {
+            matches_with: *counts.get(&key).unwrap_or(&0),
+            best_match: *bests.get(&key).unwrap_or(&0),
+            key,
+            total,
+        })
+        .collect();
+
+    stats.sort_by(|a, b| b.total.cmp(&a.total));
+    stats
+}
+
+// ── Aggregated stats table (?tab=stats, kept as fallback) ──
+
+pub fn parse_stats(pages: &[String]) -> Result<Vec<StatEntry>> {
     let mut stats = Vec::new();
 
-    for row in doc.select(&sel("table.wide tbody tr, div.scroll table tbody tr")) {
-        let cells: Vec<String> = row
-            .select(&sel("td"))
-            .map(|c| c.text().collect::<String>().trim().to_string())
-            .collect();
+    for html in pages {
+        let doc = Html::parse_document(html);
+        for row in doc.select(&sel("table.wide tbody tr, div.scroll table tbody tr")) {
+            let cells: Vec<String> = row
+                .select(&sel("td"))
+                .map(|c| c.text().collect::<String>().trim().to_string())
+                .collect();
 
-        if cells.len() >= 4 {
-            stats.push(StatEntry {
-                key: cells[0].clone(),
-                matches_with: parse_i32(&cells[1]),
-                total: parse_i64(&cells[2]),
-                best_match: parse_i64(&cells[3]),
-            });
+            // Stats rows have exactly 4 columns; vehicle rows (also in this tab) have 7 — skip them.
+            if cells.len() == 4 {
+                stats.push(StatEntry {
+                    key: cells[0].clone(),
+                    matches_with: parse_i32(&cells[1]),
+                    total: parse_i64(&cells[2]),
+                    best_match: parse_i64(&cells[3]),
+                });
+            }
         }
     }
 

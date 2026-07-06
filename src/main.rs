@@ -1,41 +1,68 @@
 mod api;
+mod i18n;
+mod metrics;
 mod models;
 mod parser;
+mod render;
 
 use anyhow::{Context, Result};
 use clap::Parser;
 use models::FullOutput;
 
 #[derive(Parser)]
-#[command(name = "enlisted-stat", version, about = "Enlisted Roll Call data fetcher")]
+#[command(
+    name = "enlisted-stat",
+    version,
+    about = "Fetch and visualise Enlisted player stats from enlistedrollcall.com"
+)]
 struct Cli {
-    /// Player name (URL-encoded automatically)
+    /// Player name as shown on enlistedrollcall.com (URL-encoded automatically)
     #[arg(long, short)]
     id: String,
 
-    /// Fetch match history (from /api/player/{name} JSON)
+    /// Include per-match history in JSON output (source: /api/player/{id})
     #[arg(long, default_value = "false")]
     matches: String,
 
-    /// Fetch weapon kill rankings (from ?tab=weapons HTML)
+    /// Include weapon kill rankings in JSON output (fetches all pages of ?tab=weapons)
     #[arg(long, default_value = "false")]
     weapons: String,
 
-    /// Fetch aggregated stats totals (from ?tab=stats HTML)
+    /// Include aggregated stats totals in JSON output (computed from match JSON, 87 keys)
     #[arg(long, default_value = "false")]
     stats: String,
 
-    /// Fetch player overview cards (elo, K/D, kills, etc. from default page)
+    /// Include player overview in JSON output (ELO, rating, K/D, win rate, kills, etc.)
     #[arg(long, default_value = "false")]
     overview: String,
 
-    /// Fetch vehicle kill breakdown (from default or weapons tab page)
+    /// Include vehicle kill breakdown in JSON output (fetches ?tab=weapons, same request as --weapons)
     #[arg(long, default_value = "false")]
     vehicles: String,
 
-    /// Pretty-print JSON output (default: compact)
+    /// Pretty-print JSON output [default: compact single line]
     #[arg(long, default_value = "false")]
     pretty: String,
+
+    /// Render a player profile card and save as PNG (fetches all data automatically)
+    #[arg(long)]
+    card: bool,
+
+    /// Language for card labels: en | zh-CN | zh-TW [default: en]
+    #[arg(long, default_value = "en")]
+    lang: String,
+
+    /// Card layout: landscape | portrait [default: landscape]
+    #[arg(long, default_value = "landscape")]
+    layout: String,
+
+    /// Output file path for --card [default: {player}.png]
+    #[arg(long)]
+    out: Option<String>,
+
+    /// PNG pixel-density scale factor for --card; 1.0 = screen resolution, 2.0 = 2× crisp [default: 2.0]
+    #[arg(long, default_value = "2.0")]
+    scale: f64,
 }
 
 fn is_true(s: &str) -> bool {
@@ -46,6 +73,12 @@ fn main() -> Result<()> {
     let cli = Cli::parse();
 
     let id = &cli.id;
+
+    // ── Card mode ──
+    if cli.card {
+        return run_card(id, &cli.lang, &cli.layout, cli.out.as_deref(), cli.scale);
+    }
+
     let fetch_matches = is_true(&cli.matches);
     let fetch_weapons = is_true(&cli.weapons);
     let fetch_stats = is_true(&cli.stats);
@@ -76,37 +109,33 @@ fn main() -> Result<()> {
         output.overview = Some(overview);
     }
 
-    // ── Matches (from JSON API) ──
-    if fetch_matches {
+    // ── Matches + Stats (both from /api/player JSON) ──
+    // Stats is derived by aggregating per-match stats, so both paths share one fetch.
+    if fetch_matches || fetch_stats {
         let data = api::fetch_player_matches(id)?;
         if !fetch_overview {
-            output.player = data.player;
+            output.player = data.player.clone();
         }
-        output.matches = Some(data.matches);
+        if fetch_stats {
+            output.stats = Some(parser::compute_stats_from_matches(&data.matches));
+        }
+        if fetch_matches {
+            output.matches = Some(data.matches);
+        }
     }
 
-    // ── Weapons (from ?tab=weapons) ──
-    if fetch_weapons {
-        let html = api::fetch_player_tab(id, "weapons")
+    // ── Weapons / Vehicles (from ?tab=weapons HTML, all pages) ──
+    if fetch_weapons || fetch_vehicles {
+        let pages = api::fetch_player_tab_all(id, "weapons")
             .context("Failed to fetch weapons tab")?;
-        let weapons = parser::parse_weapons(&html).context("Failed to parse weapons")?;
-        output.weapons = Some(weapons);
-    }
-
-    // ── Vehicles (from weapons tab) ──
-    if fetch_vehicles {
-        let html = api::fetch_player_tab(id, "weapons")
-            .context("Failed to fetch page for vehicles")?;
-        let vehicles = parser::parse_vehicles(&html).context("Failed to parse vehicles")?;
-        output.vehicles = Some(vehicles);
-    }
-
-    // ── Aggregated stats (from ?tab=stats) ──
-    if fetch_stats {
-        let html =
-            api::fetch_player_tab(id, "stats").context("Failed to fetch stats tab")?;
-        let stats = parser::parse_stats(&html).context("Failed to parse stats")?;
-        output.stats = Some(stats);
+        if fetch_weapons {
+            let weapons = parser::parse_weapons(&pages).context("Failed to parse weapons")?;
+            output.weapons = Some(weapons);
+        }
+        if fetch_vehicles {
+            let vehicles = parser::parse_vehicles(&pages).context("Failed to parse vehicles")?;
+            output.vehicles = Some(vehicles);
+        }
     }
 
     // ── Output ──
@@ -118,6 +147,51 @@ fn main() -> Result<()> {
     .context("Failed to serialize output")?;
 
     println!("{json}");
+
+    Ok(())
+}
+
+fn run_card(id: &str, lang_code: &str, layout: &str, out: Option<&str>, scale: f64) -> Result<()> {
+    let lang = i18n::load_lang(lang_code);
+
+    // 1. Fetch overview
+    let html = api::fetch_html(&format!("/player/{}", urlencoding::encode(id)))
+        .context("Failed to fetch player page for overview")?;
+
+    if !parser::is_player_page(&html) {
+        anyhow::bail!("Player \"{id}\" not found on Enlisted Roll Call");
+    }
+
+    let overview = parser::parse_overview(&html).context("Failed to parse overview")?;
+    let player_name = overview.name.clone();
+
+    // 2. Fetch match data → stats
+    let match_data = api::fetch_player_matches(id)?;
+    let stats = parser::compute_stats_from_matches(&match_data.matches);
+
+    // 3. Fetch weapons + vehicles
+    let pages = api::fetch_player_tab_all(id, "weapons")
+        .context("Failed to fetch weapons tab")?;
+    let weapons = parser::parse_weapons(&pages).context("Failed to parse weapons")?;
+    let vehicles = parser::parse_vehicles(&pages).context("Failed to parse vehicles")?;
+
+    // 4. Compute metrics
+    let metrics = metrics::compute_metrics(&overview, &stats, &weapons, &vehicles);
+
+    // 5. Render HTML
+    let html_out = render::render_card(&overview, &metrics, &lang, layout);
+
+    // 6. Export PNG via headless Chromium
+    let path = out
+        .map(|s| s.to_string())
+        .unwrap_or_else(|| format!("{}.png", player_name));
+
+    let landscape = layout != "portrait";
+    let card_width: u32 = if landscape { 1200 } else { 540 };
+    render::generate_png_from_html(&html_out, &path, card_width, scale)
+        .with_context(|| format!("Failed to generate PNG at {path}"))?;
+
+    eprintln!("{path}");
 
     Ok(())
 }

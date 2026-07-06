@@ -33,9 +33,23 @@ pub fn fetch_html(path: &str) -> Result<String> {
     Ok(body)
 }
 
-/// Fetch a player page with tab parameter as HTML.
-pub fn fetch_player_tab(name: &str, tab: &str) -> Result<String> {
+/// Fetch one page of a player tab (100 rows per page).
+pub fn fetch_player_tab_page(name: &str, tab: &str, page: usize) -> Result<String> {
     let encoded = encode(name);
-    let path = format!("/player/{encoded}?tab={tab}");
+    let path = format!("/player/{encoded}?tab={tab}&size=100&page={page}");
     fetch_html(&path)
+}
+
+/// Fetch all pages of a player tab and return each page's HTML in order.
+pub fn fetch_player_tab_all(name: &str, tab: &str) -> Result<Vec<String>> {
+    let first = fetch_player_tab_page(name, tab, 1)?;
+    let total = crate::parser::parse_pager_total(&first);
+    let pages = total.div_ceil(100).max(1);
+
+    let mut result = vec![first];
+    for page in 2..=pages {
+        result.push(fetch_player_tab_page(name, tab, page)
+            .with_context(|| format!("Failed to fetch {tab} page {page}"))?);
+    }
+    Ok(result)
 }
