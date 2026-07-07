@@ -458,9 +458,9 @@ fn render_landscape(overview: &PlayerOverview, metrics: &PlayerMetrics, lang: &L
     // Full-width cells
     let fw_h = 50.0_f64;
     let fw_gap = 5.0_f64;
-    svg.push_str(&stat_cell(t(lang, "stat_top_weapon"),  &svg_escape(&metrics.top_weapon_name),  &top_weapon_sub,  x0, y, col_inner_w, fw_h, None));
+    svg.push_str(&stat_cell(t(lang, "stat_top_weapon"),  &svg_escape(t(lang, &metrics.top_weapon_name)),  &top_weapon_sub,  x0, y, col_inner_w, fw_h, None));
     y += fw_h + fw_gap;
-    svg.push_str(&stat_cell(t(lang, "stat_top_vehicle"), &svg_escape(&metrics.top_vehicle_name), &top_vehicle_sub, x0, y, col_inner_w, fw_h, None));
+    svg.push_str(&stat_cell(t(lang, "stat_top_vehicle"), &svg_escape(t(lang, &metrics.top_vehicle_name)), &top_vehicle_sub, x0, y, col_inner_w, fw_h, None));
     y += fw_h + fw_gap;
     svg.push_str(&stat_cell(t(lang, "stat_main_class"), &main_class_label, &main_class_sub, x0, y, col_inner_w, fw_h, None));
 
@@ -618,9 +618,9 @@ fn render_portrait(overview: &PlayerOverview, metrics: &PlayerMetrics, lang: &La
     // Full-width cells
     let fw_h   = 46.0_f64;
     let fw_gap = 4.0_f64;
-    svg.push_str(&stat_cell(t(lang, "stat_top_weapon"),  &svg_escape(&metrics.top_weapon_name),  &top_weapon_sub,  x0, y, col_inner_w, fw_h, None));
+    svg.push_str(&stat_cell(t(lang, "stat_top_weapon"),  &svg_escape(t(lang, &metrics.top_weapon_name)),  &top_weapon_sub,  x0, y, col_inner_w, fw_h, None));
     y += fw_h + fw_gap;
-    svg.push_str(&stat_cell(t(lang, "stat_top_vehicle"), &svg_escape(&metrics.top_vehicle_name), &top_vehicle_sub, x0, y, col_inner_w, fw_h, None));
+    svg.push_str(&stat_cell(t(lang, "stat_top_vehicle"), &svg_escape(t(lang, &metrics.top_vehicle_name)), &top_vehicle_sub, x0, y, col_inner_w, fw_h, None));
     y += fw_h + fw_gap;
     svg.push_str(&stat_cell(t(lang, "stat_main_class"), &main_class_label, &main_class_sub, x0, y, col_inner_w, fw_h, None));
     y += fw_h + 14.0;

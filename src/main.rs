@@ -17,7 +17,7 @@ use models::FullOutput;
 )]
 struct Cli {
     /// Player name as shown on enlistedrollcall.com (URL-encoded automatically)
-    #[arg(long, short)]
+    #[arg(long, short, allow_hyphen_values = true)]
     id: String,
 
     /// Include per-match history in JSON output (source: /api/player/{id})
@@ -48,8 +48,8 @@ struct Cli {
     #[arg(long)]
     card: bool,
 
-    /// Language for card labels: en | zh-CN | zh-TW [default: en]
-    #[arg(long, default_value = "en")]
+    /// Language for card labels: en | zh-CN | zh-TW [default: zh-CN]
+    #[arg(long, default_value = "zh-CN")]
     lang: String,
 
     /// Card layout: landscape | portrait [default: landscape]
@@ -178,11 +178,13 @@ fn run_card(id: &str, lang_code: &str, layout: &str, out: Option<&str>, scale: f
     // 4. Compute metrics
     let metrics = metrics::compute_metrics(&overview, &stats, &weapons, &vehicles);
 
-    // Debug: print spectrum metrics as JSON to stderr
+    // Debug: print metrics as JSON to stderr
+    let r = &metrics.radar;
     let s = &metrics.spectrum;
-    eprintln!("METRICS\t{}\t{:.4}\t{:.4}\t{:.4}\t{:.4}\t{:.4}\t{:.4}\t{:.4}\t{:.4}\t{:.4}",
+    eprintln!("METRICS\t{}\t{:.4}\t{:.4}\t{:.4}\t{:.4}\t{:.4}\t{:.4}\t{:.4}\t{:.4}\t{:.4}\t{:.4}\t{:.4}\t{:.4}\t{:.4}\t{:.4}\t{:.4}",
         player_name,
         overview.kills, overview.kd, overview.kills_per_min,
+        r.firepower, r.survivability, r.battle_impact, r.vehicle_affinity, r.team_support, r.versatility,
         s.infantry_vehicle, s.close_long, s.def_off,
         s.cautious_reckless, s.solo_team, s.precision_suppression);
 
