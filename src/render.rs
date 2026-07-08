@@ -714,6 +714,29 @@ pub fn generate_png_from_svg(svg: &str, out_path: &str, scale: f32) -> anyhow::R
     Ok(())
 }
 
+pub fn generate_png_bytes_from_svg(svg: &str, scale: f32) -> anyhow::Result<Vec<u8>> {
+    let mut fontdb = resvg::usvg::fontdb::Database::new();
+    fontdb.load_font_data(FONT_REGULAR_BYTES.to_vec());
+    fontdb.load_font_data(FONT_BOLD_BYTES.to_vec());
+    fontdb.set_sans_serif_family(FONT_FAMILY);
+
+    let mut opt = resvg::usvg::Options::default();
+    *opt.fontdb_mut() = fontdb;
+    opt.font_family = FONT_FAMILY.to_string();
+
+    let tree = resvg::usvg::Tree::from_str(svg, &opt)?;
+    let size = tree.size();
+
+    let w = (size.width() as f32 * scale) as u32;
+    let h = (size.height() as f32 * scale) as u32;
+    let mut pixmap = resvg::tiny_skia::Pixmap::new(w, h)
+        .ok_or_else(|| anyhow::anyhow!("Failed to create pixmap {}x{}", w, h))?;
+    let transform = resvg::tiny_skia::Transform::from_scale(scale, scale);
+
+    resvg::render(&tree, transform, &mut pixmap.as_mut());
+    Ok(pixmap.encode_png()?)
+}
+
 // ===== MAIN RENDER ENTRY =====
 
 pub fn render_card(
